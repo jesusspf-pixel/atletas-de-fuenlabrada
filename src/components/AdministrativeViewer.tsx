@@ -8,6 +8,7 @@ type AthleteRow = {
   last_name: string;
   birth_date: string | null;
   club_status: string;
+  is_test_account: boolean;
   license_status: string;
   training_groups?: { name: string } | { name: string }[] | null;
   profiles?: { full_name: string | null; email: string; phone: string | null } | { full_name: string | null; email: string; phone: string | null }[] | null;
@@ -63,7 +64,7 @@ export default function AdministrativeViewer({ section }: { section: string }) {
     const [athleteResult, chargeResult] = await Promise.all([
       supabase
         .from("athletes")
-        .select("id,first_name,last_name,birth_date,club_status,license_status,training_groups(name),profiles:user_profile_id(full_name,email,phone),families!athletes_family_id_fkey(emergency_phone,profiles:profiles!families_primary_profile_id_fkey(full_name,email,phone))")
+        .select("id,first_name,last_name,birth_date,club_status,is_test_account,license_status,training_groups(name),profiles:user_profile_id(full_name,email,phone),families!athletes_family_id_fkey(emergency_phone,profiles:profiles!families_primary_profile_id_fkey(full_name,email,phone))")
         .order("last_name", { ascending: true }),
       supabase
         .from("billing_charge_drafts")
@@ -99,7 +100,7 @@ export default function AdministrativeViewer({ section }: { section: string }) {
     () => charges.filter((charge) => status === "all" || charge.status === status),
     [charges, status],
   );
-  const activeAthletes = athletes.filter((athlete) => athlete.club_status === "active");
+  const activeAthletes = athletes.filter((athlete) => athlete.club_status === "active" && !athlete.is_test_account);
 
   if (loading) return <article className="panel"><p>Cargando información…</p></article>;
   if (error) return <article className="panel"><p className="error-note">No se pudo cargar la información: {error}</p></article>;

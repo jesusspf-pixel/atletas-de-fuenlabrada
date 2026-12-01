@@ -76,6 +76,7 @@ type Athlete = {
   first_name: string;
   last_name: string;
   club_status: string;
+  is_test_account?: boolean;
   license_status: string;
   license_number: string | null;
   training_group_id: string | null;
@@ -1534,7 +1535,7 @@ function AdminHome({
 }) {
   const athletes = useRows<Athlete>(
     "athletes",
-    "id,first_name,last_name,club_status",
+    "id,first_name,last_name,club_status,is_test_account",
   );
   const groups = useRows<Group>("training_groups");
   const orders = useRows<{
@@ -1553,10 +1554,10 @@ function AdminHome({
     charge_kind: string;
   }>("billing_charge_drafts", "id,status,charge_kind");
   const pendingRows = athletes.rows.filter(
-    (a) => a.club_status === "pending_review",
+    (a) => a.club_status === "pending_review" && !a.is_test_account,
   );
   const activeRows = athletes.rows.filter(
-    (a) => a.club_status === "active",
+    (a) => a.club_status === "active" && !a.is_test_account,
   );
   const pendingOrders = orders.rows.filter(
     (order) => !["paid", "cancelled"].includes(order.status),
@@ -1732,13 +1733,17 @@ function AthletesAdmin({ onOpenAthlete, statusFilter }: { onOpenAthlete: (id: st
     setSelectedId(athlete.id);
   }, [loading, rows, onOpenAthlete]);
   const effectiveStatus = statusFilter || listStatus;
-  const baseRows = effectiveStatus === "all" ? rows : rows.filter((athlete) => athlete.club_status === effectiveStatus);
+  const baseRows = effectiveStatus === "all"
+    ? rows
+    : effectiveStatus === "technical"
+      ? rows.filter((athlete) => athlete.is_test_account)
+      : rows.filter((athlete) => athlete.club_status === effectiveStatus && !athlete.is_test_account);
   const normalizedSearch = athleteSearch.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
   const visibleRows = normalizedSearch
     ? baseRows.filter((athlete) => `${athlete.first_name} ${athlete.last_name}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es").includes(normalizedSearch))
     : baseRows;
   const normalizeCategory = (value?: string | null) => (value || "").toLowerCase().replace(/[-á]/g, match => match === "á" ? "a" : " ").replace(/\s+/g, " ").trim();
-  const categoryAudit = rows.filter((athlete) => athlete.club_status === "active").map(athlete => {
+  const categoryAudit = rows.filter((athlete) => athlete.club_status === "active" && !athlete.is_test_account).map(athlete => {
     const expectedTraining = athlete.birth_date ? trainingCategory(athlete.birth_date) : "";
     const expectedFederation = athlete.birth_date ? federationCategory(athlete.birth_date) : "";
     const storedTrainingOk = Boolean(expectedTraining) && normalizeCategory(athlete.training_category) === normalizeCategory(expectedTraining);
@@ -2015,10 +2020,11 @@ function AthletesAdmin({ onOpenAthlete, statusFilter }: { onOpenAthlete: (id: st
         {!statusFilter && <label className="athlete-status-filter">
           Mostrar
           <select value={listStatus} onChange={(event) => setListStatus(event.target.value)}>
-            <option value="active">Atletas activos ({rows.filter((athlete) => athlete.club_status === "active").length})</option>
-            <option value="pending_review">Altas en revisión ({rows.filter((athlete) => athlete.club_status === "pending_review").length})</option>
-            <option value="withdrawn">Bajas del club ({rows.filter((athlete) => athlete.club_status === "withdrawn").length})</option>
-            <option value="inactive">Acceso suspendido ({rows.filter((athlete) => athlete.club_status === "inactive").length})</option>
+            <option value="active">Atletas realmente dados de alta ({rows.filter((athlete) => athlete.club_status === "active" && !athlete.is_test_account).length})</option>
+            <option value="pending_review">Altas en revisión ({rows.filter((athlete) => athlete.club_status === "pending_review" && !athlete.is_test_account).length})</option>
+            <option value="withdrawn">Bajas del club ({rows.filter((athlete) => athlete.club_status === "withdrawn" && !athlete.is_test_account).length})</option>
+            <option value="inactive">Acceso suspendido ({rows.filter((athlete) => athlete.club_status === "inactive" && !athlete.is_test_account).length})</option>
+            <option value="technical">Cuentas técnicas ({rows.filter((athlete) => athlete.is_test_account).length})</option>
             <option value="all">Todas las fichas históricas ({rows.length})</option>
           </select>
         </label>}
