@@ -1555,6 +1555,9 @@ function AdminHome({
   const pendingRows = athletes.rows.filter(
     (a) => a.club_status === "pending_review",
   );
+  const activeRows = athletes.rows.filter(
+    (a) => a.club_status === "active",
+  );
   const pendingOrders = orders.rows.filter(
     (order) => !["paid", "cancelled"].includes(order.status),
   );
@@ -1580,8 +1583,8 @@ function AdminHome({
       )}
       <section className="metric-grid">
         <Metric
-          label="Atletas registrados"
-          value={`${athletes.rows.length}`}
+          label="Atletas activos"
+          value={`${activeRows.length}`}
           onClick={() => go("Atletas")}
         />
         <Metric
@@ -1705,6 +1708,7 @@ function AthletesAdmin({ onOpenAthlete, statusFilter }: { onOpenAthlete: (id: st
   const [specialRecurringReason, setSpecialRecurringReason] = useState("");
   const [specialConfirmationReady, setSpecialConfirmationReady] = useState(false);
   const [athleteSearch, setAthleteSearch] = useState("");
+  const [listStatus, setListStatus] = useState(statusFilter || "active");
   useEffect(() => {
     if (loading || !rows.length) return;
     const url = new URL(window.location.href);
@@ -1727,13 +1731,14 @@ function AthletesAdmin({ onOpenAthlete, statusFilter }: { onOpenAthlete: (id: st
     window.history.replaceState({}, "", url);
     setSelectedId(athlete.id);
   }, [loading, rows, onOpenAthlete]);
-  const baseRows = statusFilter ? rows.filter((athlete) => athlete.club_status === statusFilter) : rows;
+  const effectiveStatus = statusFilter || listStatus;
+  const baseRows = effectiveStatus === "all" ? rows : rows.filter((athlete) => athlete.club_status === effectiveStatus);
   const normalizedSearch = athleteSearch.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
   const visibleRows = normalizedSearch
     ? baseRows.filter((athlete) => `${athlete.first_name} ${athlete.last_name}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es").includes(normalizedSearch))
     : baseRows;
   const normalizeCategory = (value?: string | null) => (value || "").toLowerCase().replace(/[-á]/g, match => match === "á" ? "a" : " ").replace(/\s+/g, " ").trim();
-  const categoryAudit = rows.map(athlete => {
+  const categoryAudit = rows.filter((athlete) => athlete.club_status === "active").map(athlete => {
     const expectedTraining = athlete.birth_date ? trainingCategory(athlete.birth_date) : "";
     const expectedFederation = athlete.birth_date ? federationCategory(athlete.birth_date) : "";
     const storedTrainingOk = Boolean(expectedTraining) && normalizeCategory(athlete.training_category) === normalizeCategory(expectedTraining);
@@ -2007,6 +2012,16 @@ function AthletesAdmin({ onOpenAthlete, statusFilter }: { onOpenAthlete: (id: st
         {categoryIssues.length > 0 && <div>{categoryIssues.map(({athlete,expectedTraining,expectedFederation}) => <button type="button" key={athlete.id} onClick={() => setSelectedId(athlete.id)}><b>{athlete.first_name} {athlete.last_name}</b><span>Debe figurar: entrenamiento {expectedTraining || "sin calcular"} · federación {expectedFederation || "sin calcular"}</span><small>Ahora: {athlete.training_groups?.name || "sin grupo"} · {athlete.training_category || "sin categoría"} · {athlete.official_competition_category || "sin categoría federativa"}</small></button>)}</div>}
       </section>}
       <div className="athlete-search-bar">
+        {!statusFilter && <label className="athlete-status-filter">
+          Mostrar
+          <select value={listStatus} onChange={(event) => setListStatus(event.target.value)}>
+            <option value="active">Atletas activos ({rows.filter((athlete) => athlete.club_status === "active").length})</option>
+            <option value="pending_review">Altas en revisión ({rows.filter((athlete) => athlete.club_status === "pending_review").length})</option>
+            <option value="withdrawn">Bajas del club ({rows.filter((athlete) => athlete.club_status === "withdrawn").length})</option>
+            <option value="inactive">Acceso suspendido ({rows.filter((athlete) => athlete.club_status === "inactive").length})</option>
+            <option value="all">Todas las fichas históricas ({rows.length})</option>
+          </select>
+        </label>}
         <label htmlFor="admin-athlete-search">Buscar atleta</label>
         <div>
           <span aria-hidden="true">⌕</span>

@@ -99,6 +99,7 @@ export default function AdministrativeViewer({ section }: { section: string }) {
     () => charges.filter((charge) => status === "all" || charge.status === status),
     [charges, status],
   );
+  const activeAthletes = athletes.filter((athlete) => athlete.club_status === "active");
 
   if (loading) return <article className="panel"><p>Cargando información…</p></article>;
   if (error) return <article className="panel"><p className="error-note">No se pudo cargar la información: {error}</p></article>;
@@ -152,7 +153,7 @@ export default function AdministrativeViewer({ section }: { section: string }) {
 
   return <section className="readonly-admin-view">
     <div className="page-head"><div><small>ADMINISTRACIÓN · SOLO LECTURA</small><h1>Panel de consulta</h1><p>Acceso limitado a atletas y pagos, sin permisos para realizar cambios.</p></div></div>
-    <section className="metric-grid readonly-summary"><article className="metric"><small>ATLETAS</small><b>{athletes.length}</b><span>Fichas consultables</span></article><article className="metric"><small>COBROS</small><b>{charges.length}</b><span>Operaciones visibles</span></article><article className="metric"><small>IMPAGADAS</small><b>{charges.filter((charge) => ["failed", "checkout_pending"].includes(charge.status)).length}</b><span>Requieren seguimiento</span></article></section>
+    <section className="metric-grid readonly-summary"><article className="metric"><small>ATLETAS ACTIVOS</small><b>{activeAthletes.length}</b><span>Inscripciones vigentes</span></article><article className="metric"><small>COBROS</small><b>{charges.length}</b><span>Operaciones visibles</span></article><article className="metric"><small>IMPAGADAS</small><b>{charges.filter((charge) => ["failed", "checkout_pending"].includes(charge.status)).length}</b><span>Requieren seguimiento</span></article></section>
     <article className="panel"><h2>Permisos de esta cuenta</h2><p>Puede consultar las fichas de atletas, padres y tutores, teléfonos, datos de federación y cuotas. No puede editar datos, validar altas, cambiar importes, realizar cobros ni acceder a la configuración del club.</p></article>
   </section>;
 }
