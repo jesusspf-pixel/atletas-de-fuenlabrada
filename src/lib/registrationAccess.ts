@@ -10,7 +10,7 @@ export async function loadParentAthleteStatuses(
   client: SupabaseClient,
   profileId: string,
 ): Promise<AthleteAccessRow[]> {
-  const [{ data: primaryFamilies }, { data: guardianLinks }] = await Promise.all([
+  const [{ data: primaryFamilies, error: familyError }, { data: guardianLinks, error: guardianError }] = await Promise.all([
     client.from("families").select("id").eq("primary_profile_id", profileId),
     client
       .from("family_guardians")
@@ -18,6 +18,8 @@ export async function loadParentAthleteStatuses(
       .eq("profile_id", profileId)
       .eq("access_status", "active"),
   ]);
+  if (familyError) throw familyError;
+  if (guardianError) throw guardianError;
 
   const primaryFamilyIds = (primaryFamilies || []).map((item) => item.id);
   const guardianFamilyIds = (guardianLinks || []).map((item) => item.family_id);
@@ -27,10 +29,11 @@ export async function loadParentAthleteStatuses(
   ].filter((id, index, all): id is string => Boolean(id) && all.indexOf(id) === index);
 
   if (!familyIds.length) return [];
-  const { data: athletes } = await client
+  const { data: athletes, error } = await client
     .from("athletes")
     .select("club_status,family_id")
     .in("family_id", familyIds);
+  if (error) throw error;
   return ((athletes || []) as AthleteAccessRow[]).map((athlete) => ({
     ...athlete,
     access_via_additional_guardian:

@@ -141,9 +141,18 @@ const roleName: Record<Role, string> = {
 
 async function syncScheduledWithdrawals(accessToken: string) {
   if (!accessToken) return;
-  await apiFetch("/api/request-club-withdrawal", {
-    headers: { authorization: `Bearer ${accessToken}` },
-  }).catch(() => undefined);
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 5000);
+  try {
+    await apiFetch("/api/request-club-withdrawal", {
+      headers: { authorization: `Bearer ${accessToken}` },
+      signal: controller.signal,
+    });
+  } catch {
+    // This background maintenance request must not block sign-in.
+  } finally {
+    window.clearTimeout(timeout);
+  }
 }
 
 function PasswordRecovery() {
@@ -267,9 +276,10 @@ export default function App() {
   const [checking, setChecking] = useState(true);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [registrationAccess, setRegistrationAccess] = useState<
-    "allowed" | "pending" | "incomplete" | "withdrawn"
+    "allowed" | "pending" | "incomplete" | "withdrawn" | "error"
   >("allowed");
   const [register, setRegister] = useState<"family" | "adult" | null>(null);
+  const [accessRetry, setAccessRetry] = useState(0);
   const invitation = new URLSearchParams(window.location.search).get(
     "invitation",
   );
@@ -281,6 +291,7 @@ export default function App() {
   useEffect(() => {
     let subscription: { unsubscribe: () => void } | null = null;
     let cancelled = false;
+    let requestId = 0;
 
     const start = async () => {
       const client = await ensureSupabase();
@@ -291,73 +302,84 @@ export default function App() {
       }
 
       const load = async (next: Session | null) => {
+        const currentRequest = ++requestId;
+        const current = () => !cancelled && currentRequest === requestId;
+        if (!current()) return;
         setSession(next);
-        if (next) {
-          await syncScheduledWithdrawals(next.access_token);
-          let { data } = await client
-            .from("profiles")
-            .select("*")
-            .eq("id", next.user.id)
-            .maybeSingle();
-          if (
-            !data &&
-            next.user.email?.toLowerCase() === "jesusspf@gmail.com"
-          ) {
-            const { error } = await client.rpc("bootstrap_owner");
-            if (!error)
-              ({ data } = await client
-                .from("profiles")
-                .select("*")
-                .eq("id", next.user.id)
-                .maybeSingle());
-          }
-          if (
-            !data &&
-            !new URLSearchParams(window.location.search).has("invitation")
-          ) {
-            const { error } = await client.rpc("activate_pending_staff_access");
-            if (!error)
-              ({ data } = await client
-                .from("profiles")
-                .select("*")
-                .eq("id", next.user.id)
-                .maybeSingle());
-          }
-          if (!cancelled) {
-            const loadedProfile = data as Profile | null;
-            setProfile(loadedProfile);
+        try {
+          if (next) {
+            await syncScheduledWithdrawals(next.access_token);
+            let { data, error: profileError } = await client
+              .from("profiles")
+              .select("*")
+              .eq("id", next.user.id)
+              .maybeSingle();
+            if (profileError) throw profileError;
             if (
-              !loadedProfile ||
-              !["parent", "adult_athlete"].includes(loadedProfile.role)
+              !data &&
+              next.user.email?.toLowerCase() === "jesusspf@gmail.com"
             ) {
-              setRegistrationAccess("allowed");
-            } else {
-              let athletes: AthleteAccessRow[] = [];
-              if (loadedProfile.role === "parent") {
-                athletes = await loadParentAthleteStatuses(client, next.user.id);
-              } else {
-                const { data: rows } = await client
-                  .from("athletes")
-                  .select("club_status")
-                  .eq("user_profile_id", next.user.id);
-                athletes = (rows || []) as { club_status: string }[];
-              }
-              setRegistrationAccess(
-                athletes.length === 0
-                  ? "incomplete"
-                  : athletes.some((item) => item.club_status === "active")
-                    ? "allowed"
-                    : athletes.every((item) => item.club_status === "withdrawn")
-                      ? "withdrawn"
-                      : "pending",
-              );
+              const { error } = await client.rpc("bootstrap_owner");
+              if (!error)
+                ({ data } = await client
+                  .from("profiles")
+                  .select("*")
+                  .eq("id", next.user.id)
+                  .maybeSingle());
             }
+            if (
+              !data &&
+              !new URLSearchParams(window.location.search).has("invitation")
+            ) {
+              const { error } = await client.rpc("activate_pending_staff_access");
+              if (!error)
+                ({ data } = await client
+                  .from("profiles")
+                  .select("*")
+                  .eq("id", next.user.id)
+                  .maybeSingle());
+            }
+            if (current()) {
+              const loadedProfile = data as Profile | null;
+              setProfile(loadedProfile);
+              if (
+                !loadedProfile ||
+                !["parent", "adult_athlete"].includes(loadedProfile.role)
+              ) {
+                setRegistrationAccess("allowed");
+              } else {
+                let athletes: AthleteAccessRow[] = [];
+                if (loadedProfile.role === "parent") {
+                  athletes = await loadParentAthleteStatuses(client, next.user.id);
+                } else {
+                  const { data: rows, error } = await client
+                    .from("athletes")
+                    .select("club_status")
+                    .eq("user_profile_id", next.user.id);
+                  if (error) throw error;
+                  athletes = (rows || []) as { club_status: string }[];
+                }
+                if (!current()) return;
+                setRegistrationAccess(
+                  athletes.length === 0
+                    ? "incomplete"
+                    : athletes.some((item) => item.club_status === "active")
+                      ? "allowed"
+                      : athletes.every((item) => item.club_status === "withdrawn")
+                        ? "withdrawn"
+                        : "pending",
+                );
+              }
+            }
+          } else if (current()) {
+            setProfile(null);
+            setRegistrationAccess("allowed");
           }
-        } else if (!cancelled) {
-          setProfile(null);
-          setRegistrationAccess("allowed");
+        } catch {
+          if (current()) setRegistrationAccess("error");
+        } finally {
+          if (current()) setChecking(false);
         }
-        if (!cancelled) setChecking(false);
       };
 
       const currentUrl = new URL(window.location.href);
@@ -374,9 +396,16 @@ export default function App() {
       } else
         client.auth
           .getSession()
-          .then(({ data }) => void load(data.session))
+          .then(({ data, error }) => {
+            if (requestId !== 0 || cancelled) return;
+            if (error) throw error;
+            void load(data.session);
+          })
           .catch(() => {
-            if (!cancelled) setChecking(false);
+            if (!cancelled) {
+              setRegistrationAccess("error");
+              setChecking(false);
+            }
           });
       subscription = client.auth.onAuthStateChange(
         (_event, next) => void load(next),
@@ -388,7 +417,7 @@ export default function App() {
       cancelled = true;
       subscription?.unsubscribe();
     };
-  }, []);
+  }, [accessRetry]);
 
   useEffect(() => {
     if (
@@ -400,29 +429,34 @@ export default function App() {
 
     let cancelled = false;
     const refreshAccess = async () => {
-      const client = await ensureSupabase();
-      if (!client || cancelled) return;
-      await syncScheduledWithdrawals(session.access_token);
-      let athletes: AthleteAccessRow[] = [];
-      if (profile.role === "parent") {
-        athletes = await loadParentAthleteStatuses(client, session.user.id);
-      } else {
-        const { data: rows } = await client
-          .from("athletes")
-          .select("club_status")
-          .eq("user_profile_id", session.user.id);
-        athletes = (rows || []) as { club_status: string }[];
+      try {
+        const client = await ensureSupabase();
+        if (!client || cancelled) return;
+        await syncScheduledWithdrawals(session.access_token);
+        let athletes: AthleteAccessRow[] = [];
+        if (profile.role === "parent") {
+          athletes = await loadParentAthleteStatuses(client, session.user.id);
+        } else {
+          const { data: rows, error } = await client
+            .from("athletes")
+            .select("club_status")
+            .eq("user_profile_id", session.user.id);
+          if (error) throw error;
+          athletes = (rows || []) as { club_status: string }[];
+        }
+        if (cancelled) return;
+        setRegistrationAccess(
+          athletes.length === 0
+            ? "incomplete"
+            : athletes.some((item) => item.club_status === "active")
+              ? "allowed"
+              : athletes.every((item) => item.club_status === "withdrawn")
+                ? "withdrawn"
+                : "pending",
+        );
+      } catch {
+        // A temporary query failure must not replace the last verified status.
       }
-      if (cancelled) return;
-      setRegistrationAccess(
-        athletes.length === 0
-          ? "incomplete"
-          : athletes.some((item) => item.club_status === "active")
-            ? "allowed"
-            : athletes.every((item) => item.club_status === "withdrawn")
-              ? "withdrawn"
-              : "pending",
-      );
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") void refreshAccess();
@@ -443,6 +477,20 @@ export default function App() {
     return (
       <main className="secure-screen">
         <div className="access-box">Comprobando el acceso seguro…</div>
+      </main>
+    );
+  if (registrationAccess === "error")
+    return (
+      <main className="secure-screen">
+        <section className="access-box">
+          <Brand />
+          <h1>No se pudo comprobar tu acceso</h1>
+          <p>Vuelve a intentarlo en unos segundos.</p>
+          <button type="button" onClick={() => {
+            setChecking(true);
+            setAccessRetry((attempt) => attempt + 1);
+          }}>Reintentar</button>
+        </section>
       </main>
     );
   // Nunca cerramos la web por una comprobación de configuración: el formulario de acceso sigue disponible.

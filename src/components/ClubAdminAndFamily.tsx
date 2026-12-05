@@ -744,7 +744,11 @@ export function FamilyHome({
           app: data.channels.includes("app"),
           email: data.channels.includes("email"),
         });
-      const {data:guardianData}=await supabase.from("family_guardians").select("id,relationship,profiles(full_name,email)").eq("family_id",family).eq("access_status","active");
+      const { data: guardianData } = await supabase
+        .from("family_guardians")
+        .select("id,relationship,profiles:profiles!family_guardians_profile_id_fkey(full_name,email)")
+        .eq("family_id", family)
+        .eq("access_status", "active");
       setGuardians((guardianData||[]) as unknown as typeof guardians);
     }
   };
