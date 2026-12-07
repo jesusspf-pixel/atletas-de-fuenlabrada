@@ -40,3 +40,8 @@ jobs:
           xcodebuild -project ios/App/App.xcodeproj -scheme App \
             -configuration Release -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/club-ios" CODE_SIGNING_ALLOWED=NO build
+      - name: Build unsigned for physical iOS architecture
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/club-ios-device" CODE_SIGNING_ALLOWED=NO build
