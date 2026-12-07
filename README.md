@@ -21,3 +21,7 @@ Aplicación web instalable para familias, atletas, entrenadores y administració
 - No subir `.env.local`, credenciales de Stripe, claves `service_role`, contraseñas ni exportaciones de familias.
 - Antes de abrir inscripciones: cargar versiones definitivas de privacidad, salud, imágenes, normativa/FAM y someterlas a revisión legal.
 - Los cargos se crean como borrador y requieren aprobación de administrador antes de enviarlos al proveedor.
+
+## Comprobación de la revisión iOS
+
+La rama de pruebas `fix/ios-review-login` ejecuta una compilación de simulador sin firma en un Mac alojado. No despliega la web en producción ni sube nada a Apple. Antes de reenviar, verificar en TestFlight una instalación limpia, inicio de sesión con una cuenta de prueba y acceso al panel desde iPhone e iPad físicos. No usar cuentas o datos reales para grabar el vídeo de revisión.
