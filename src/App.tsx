@@ -142,16 +142,24 @@ const roleName: Record<Role, string> = {
 async function syncScheduledWithdrawals(accessToken: string) {
   if (!accessToken) return;
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 5000);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    await apiFetch("/api/request-club-withdrawal", {
-      headers: { authorization: `Bearer ${accessToken}` },
-      signal: controller.signal,
-    });
+    await Promise.race([
+      apiFetch("/api/request-club-withdrawal", {
+        headers: { authorization: `Bearer ${accessToken}` },
+        signal: controller.signal,
+      }),
+      new Promise<void>((resolve) => {
+        timeout = setTimeout(() => {
+          resolve();
+          controller.abort();
+        }, 5000);
+      }),
+    ]);
   } catch {
-    // This background maintenance request must not block sign-in.
+    // Maintenance must not prevent sign-in when the service is unreachable.
   } finally {
-    window.clearTimeout(timeout);
+    if (timeout !== undefined) clearTimeout(timeout);
   }
 }
 

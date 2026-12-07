@@ -1,0 +1,42 @@
+name: Check iOS review build
+
+on:
+  push:
+    branches: [fix/ios-review-login]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-review-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    if: github.ref == 'refs/heads/fix/ios-review-login'
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build and synchronize the packaged UI
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npx --no-install cap sync ios
+          test -s ios/App/App/public/index.html
+      - name: Build unsigned for iOS Simulator
+        run: |
+          xcodebuild -version
+          xcodebuild -list -project ios/App/App.xcodeproj
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
+            -configuration Release -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/club-ios" CODE_SIGNING_ALLOWED=NO build

@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from "react";
+import { Component, StrictMode, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Capacitor } from "@capacitor/core";
 import App from "./App";
@@ -300,10 +300,37 @@ function Root() {
   }
   if (sports) return <SportsCenter />;
 
+  // Keep the native login tree mounted when the auth session changes. The web
+  // landing/back-button branches below replace the React tree on sign-in.
+  if (isNativeApp) return <App />;
+
   const signup = () => { window.history.replaceState({}, "", "/?signup=1"); setShowAccess(true); };
   if (!signedIn && !showAccess) return <PublicClubSite onLogin={() => { window.history.replaceState({}, "", "/?access=1"); setShowAccess(true); }} onSignup={signup} />;
   if (!signedIn && showAccess) return <>{!isNativeApp && <button className="public-back-access" onClick={() => { window.history.replaceState({}, "", "/"); setShowAccess(false); }}>← Volver a la web del club</button>}<App /></>;
   return <App />;
 }
 
-createRoot(document.getElementById("root")!).render(<StrictMode><Root /></StrictMode>);
+class StartupErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <main className="secure-screen">
+        <section className="access-box" role="alert">
+          <h1>No se pudo abrir la app</h1>
+          <p>Vuelve a intentarlo en unos segundos.</p>
+          <button type="button" onClick={() => window.location.reload()}>Reintentar</button>
+        </section>
+      </main>
+    );
+  }
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode><StartupErrorBoundary><Root /></StartupErrorBoundary></StrictMode>,
+);
